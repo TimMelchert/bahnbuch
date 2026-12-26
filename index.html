@@ -50,6 +50,8 @@ main :focus-visible,dialog :focus-visible{outline-color:var(--tafel2)}
 .tafelzeile .offen{font-weight:400;font-size:17px}
 .tafelzeile .plus{color:var(--gelb)}
 .tafelzeile[aria-pressed=true] .plus{color:#B02416}
+.privneu{width:100%;min-height:44px;border:0;border-top:1px solid #ffffff38;background:none;color:#fff;text-align:left;padding:8px 12px;font-size:17px}
+.alslink{display:block;text-decoration:none;color:var(--tinte)}
 .kopftitel{font-size:26px;font-weight:700;line-height:1.2;padding:4px 0 2px}
 .wahl{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid #ffffff70;margin:4px 0 8px}
 .wahl button{height:40px;border:0;background:none;color:#fff}
@@ -99,7 +101,7 @@ main{display:block;padding:16px 16px calc(96px + var(--unten))}
 .fern{grid-column:2/4;color:var(--spaet);font-weight:700;justify-self:end;font-size:16px}
 
 .sieben{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.sieben .taste{padding:9px 0}
-.zeiten{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;margin-bottom:14px}
+.zeiten{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:end;margin-bottom:14px}
 label.feld{display:block;font-size:15px;color:var(--tinte2)}
 label.feld input,label.feld select,label.feld textarea{display:block;width:100%;margin-top:3px;height:46px;border:1px solid var(--linie);border-radius:4px;background:var(--taste);padding:0 10px;color:var(--tinte);font-size:17px;-webkit-appearance:none;appearance:none;min-width:0}
 label.feld textarea{height:auto;padding:9px 10px;resize:vertical}
@@ -195,10 +197,15 @@ dialog .reihe .taste{flex:1}
 @media (prefers-reduced-motion:no-preference){.teiler i,.wb .b i{transition:width .25s}}
 </style></head>
 <body><header id="kopf"><div class="huelle" id="kopfin"></div></header><main class="huelle" id="inhalt"></main>
-<nav id="leiste" aria-label="Bereiche"><div class="huelle" id="leistein"></div></nav><div id="meldung" role="status" aria-live="polite"></div><dialog id="dlg"></dialog><input type="file" id="datei" accept=".json,application/json" hidden>
+<nav id="leiste" aria-label="Bereiche"><div class="huelle" id="leistein"></div></nav><div id="meldung" role="status" aria-live="polite"></div><dialog id="dlg"></dialog><input type="file" id="datei" accept=".json,.csv,application/json,text/csv,text/comma-separated-values,text/plain" hidden>
 <script>
 /* Reine Rechenlogik, ohne DOM (wird auch im Test geladen) */
 const RICHTUNGEN={hin:'Hinfahrt',rueck:'Rückfahrt'};
+/* r ist 'hin', 'rueck' oder 'p1', 'p2' ... für Privatfahrten */
+const privat=r=>/^p\d{1,2}$/.test(r);
+const rName=r=>RICHTUNGEN[r]||'Privatfahrt';
+const folge=t=>t.d+(t.r==='hin'?'0':t.r==='rueck'?'1':'2'+t.r.slice(1).padStart(2,'0'));
+const quartal=s=>s.slice(0,5)+zwei(Math.floor((+s.slice(5,7)-1)/3)*3+1)+'-01';
 const LINIEN={RE5:['r','#3A4654'],S5:['s','#0080AF'],S3:['s','#6A2A8C'],U3:['u','#FFDD00','#13233A'],S1:['s','#2B8428'],S2:['s','#A8123A'],S7:['s','#8A6A3F'],U1:['u','#1D5CA8'],U2:['u','#D0121F'],U4:['u','#00807D'],Bus:['r','#B3261E']};
 const TAGARTEN={homeoffice:'Homeoffice',urlaub:'Urlaub',krank:'Krank',frei:'Frei'};
 const GRUENDE=['Anschluss verpasst','Zugausfall','Signal- oder Weichenstörung','Bauarbeiten','Verspätung einer anderen Bahn','Personalmangel','Einsatz von Polizei oder Rettungsdienst','Wetter','Unbekannt','Anderer Grund'];
@@ -240,17 +247,17 @@ const ursache=t=>gesamt(t)===0?null:(t.urs!=null&&(t.urs==='umstieg'||t.legs[t.u
 const ursName=t=>{const u=ursache(t);return u==null?'':u==='umstieg'?'Umstieg':t.legs[u].l};
 
 function auswerten(liste){
-  const s={n:0,p:0,min:0,max:0,aus:0,ersatz:0,ab60:0,linien:{},ri:{hin:{n:0,p:0,min:0,max:0},rueck:{n:0,p:0,min:0,max:0}},wt:{},std:{},tage:{},gruende:{},umstieg:{n:0,min:0},serie:{n:0},schlimm:null};
+  const s={n:0,p:0,min:0,max:0,aus:0,ersatz:0,ab60:0,linien:{},ri:{hin:{n:0,p:0,min:0,max:0},rueck:{n:0,p:0,min:0,max:0},privat:{n:0,p:0,min:0,max:0}},wt:{},std:{},tage:{},gruende:{},umstieg:{n:0,min:0},serie:{n:0},schlimm:null};
   let lauf=[];
-  const sort=[...liste].sort((a,b)=>(a.d+(a.r==='hin'?0:1)).localeCompare(b.d+(b.r==='hin'?0:1)));
+  const sort=[...liste].sort((a,b)=>folge(a).localeCompare(folge(b)));
   for(const t of sort){
-    const g=gesamt(t)||0,r=s.ri[t.r];
+    const g=gesamt(t)||0,pv=privat(t.r),r=s.ri[pv?'privat':t.r];
     s.n++;s.min+=g;s.max=Math.max(s.max,g);r.n++;r.min+=g;r.max=Math.max(r.max,g);
     if(g===0){s.p++;r.p++;lauf.push(t);if(lauf.length>s.serie.n)s.serie={n:lauf.length,von:lauf[0].d,bis:t.d}}else lauf=[];
     if(g>=60)s.ab60++;
     const w=dat(t.d).getDay(),W=s.wt[w]||(s.wt[w]={n:0,min:0});W.n++;W.min+=g;
     if(t.soll){const h=+t.soll.slice(0,2),H=s.std[h]||(s.std[h]={n:0,min:0});H.n++;H.min+=g}
-    const T=s.tage[t.d]||(s.tage[t.d]={min:0,n:0});T.min+=g;T.n++;T[t.r]=g;
+    const T=s.tage[t.d]||(s.tage[t.d]={min:0,n:0});T.min+=g;T.n++;if(pv)T.privat=(T.privat||0)+g;else T[t.r]=g;
     t.legs.forEach(x=>{const L=s.linien[x.l]||(s.linien[x.l]={n:0,p:0,min:0,aus:0,ersatz:0,un:0,umin:0});
       L.n++;if(x.st==='aus'){L.aus++;s.aus++}else{if(x.st==='ersatz'){L.ersatz++;s.ersatz++}L.min+=x.min;if(!x.min)L.p++}});
     const u=ursache(t);
@@ -268,18 +275,18 @@ function fehlend(von,bis,D,heute){
   return r;
 }
 function csv(liste){
-  const sort=[...liste].sort((a,b)=>(a.d+(a.r==='hin'?0:1)).localeCompare(b.d+(b.r==='hin'?0:1)));
+  const sort=[...liste].sort((a,b)=>folge(a).localeCompare(folge(b)));
   const k=Math.max(1,...sort.map(t=>t.legs.length)),q=v=>{v=String(v??'');if(/^[=+\-@\t]/.test(v))v="'"+v;return /[;"\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const st={ok:'gefahren',aus:'ausgefallen',ersatz:'Ersatzverkehr'};
-  const kopf=['Datum','Wochentag','Richtung','Von','Nach','Bahnen','Ankunft Soll','Ankunft Ist','Verspätung gesamt (min)','Pünktlich','Verursacht durch','Grund','Notiz'];
+  const kopf=['Datum','Wochentag','Kategorie','Richtung','Von','Nach','Bahnen','Abfahrt Soll','Ankunft Soll','Ankunft Ist','Verspätung gesamt (min)','Pünktlich','Verursacht durch','Grund','Notiz'];
   for(let i=1;i<=k;i++)kopf.push('Bahn '+i,'Bahn '+i+' Strecke','Bahn '+i+' Verspätung (min)','Bahn '+i+' Status');
-  const z=sort.map(t=>{const g=gesamt(t),r=[datDE(t.d),WTL[dat(t.d).getDay()],RICHTUNGEN[t.r],t.legs[0].von,t.legs[t.legs.length-1].nach,t.legs.map(x=>x.l).join(' / '),t.soll,t.ist,g,g===0?'ja':'nein',ursName(t),g?t.grund:'',t.notiz];
+  const z=sort.map(t=>{const g=gesamt(t),r=[datDE(t.d),WTL[dat(t.d).getDay()],privat(t.r)?'Privatfahrt':'Arbeitsweg',RICHTUNGEN[t.r]||'',t.legs[0].von,t.legs[t.legs.length-1].nach,t.legs.map(x=>x.l).join(' / '),t.ab||'',t.soll,t.ist,g,g===0?'ja':'nein',ursName(t),g?t.grund:'',t.notiz];
     for(let i=0;i<k;i++){const x=t.legs[i];r.push(...(x?[x.l,x.von+' – '+x.nach,x.st==='aus'?'':x.min,st[x.st]]:['','','','']))}return r});
   return '\uFEFF'+[kopf,...z].map(r=>r.map(q).join(';')).join('\r\n')+'\r\n';
 }
 function leer(){
   const H='Zuhause',B='Hauptbahnhof',Z='Arbeit',A='Harburg';
-  return {v:1,fahrten:{},tage:{},entwurf:{},opt:{start:'2027-01-01',tage:[1,2,3,4,5],sicherung:null,naechste:5},
+  return {v:1,fahrten:{},tage:{},entwurf:{},opt:{start:'2027-01-01',tage:[1,2,3,4,5],sicherung:null,spaeter:null,naechste:5,std:{hin:{v:null,ab:'',an:''},rueck:{v:null,ab:'',an:''}}},
     verb:[{id:1,start:H,legs:[['S5',B],['U3',Z]]},{id:2,start:H,legs:[['RE5',B],['U3',Z]]},{id:3,start:H,legs:[['RE5',A],['S5',B],['U3',Z]]},{id:4,start:H,legs:[['RE5',A],['S3',B],['U3',Z]]}]};
 }
 const legsAus=(v,r)=>{const st=[v.start,...v.legs.map(x=>x[1])],a=v.legs.map((x,i)=>({l:x[0],von:st[i],nach:st[i+1],min:0,st:'ok'}));
@@ -290,18 +297,58 @@ function umbenennen(D,alt,neu){
   for(const v of D.verb){if(v.start===alt)v.start=neu;v.legs.forEach(l=>{if(l[1]===alt)l[1]=neu})}
   for(const f of[D.fahrten,D.entwurf])for(const t of Object.values(f))t.legs.forEach(x=>{if(x.von===alt)x.von=neu;if(x.nach===alt)x.nach=neu});
 }
+/* CSV aus der App (auch nach Bearbeitung in Excel) lesen: {fahrten:[...],fehler:n} */
+function csvLesen(text){
+  text=text.replace(/^\uFEFF/,'');
+  const k1=text.split(/\r?\n/,1)[0],tr=[';','\t',','].find(x=>k1.includes('Datum'+x)||k1.includes('"Datum"'+x));if(!tr)throw Error('Format');
+  const Z=[];let z=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===tr){z.push(f);f=''}else if(c==='\n'){z.push(f);Z.push(z);z=[];f=''}else if(c!=='\r')f+=c}
+  if(f||z.length){z.push(f);Z.push(z)}
+  const K=Z.shift().map(x=>x.trim());if(!K.includes('Bahn 1')||!K.includes('Verspätung gesamt (min)'))throw Error('Format');
+  const zeit=v=>{const m=/^(\d{1,2}):(\d\d)(:\d\d)?$/.exec(v);return m&&+m[1]<24&&+m[2]<60?zwei(+m[1])+':'+m[2]:''};
+  const zahl=v=>/^\d{1,3}$/.test(v)?+v:null;
+  const fahrten=[];let fehler=0;
+  for(const y of Z){if(!y.some(x=>x.trim()))continue;
+    const g=n=>{const i=K.indexOf(n);return i<0?'':(y[i]??'').trim().replace(/^'(?=[=+\-@\t])/,'')};
+    let m=/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(g('Datum')),d=m?m[3]+'-'+zwei(+m[2])+'-'+zwei(+m[1]):g('Datum');
+    const r=g('Kategorie')==='Privatfahrt'?'p1':{Hinfahrt:'hin','Rückfahrt':'rueck'}[g('Richtung')],legs=[];
+    let gut=/^\d{4}-\d\d-\d\d$/.test(d)&&iso(dat(d))===d&&r;
+    for(let i=1;i<=8&&g('Bahn '+i);i++){const s=g('Bahn '+i+' Strecke').split(' – '),st={ausgefallen:'aus',Ersatzverkehr:'ersatz'}[g('Bahn '+i+' Status')]||'ok',v=g('Bahn '+i+' Verspätung (min)'),n=v===''?0:zahl(v);
+      if(n==null)gut=false;legs.push({l:g('Bahn '+i).slice(0,12),von:s[0],nach:s.slice(1).join(' – '),min:st==='aus'?0:n,st})}
+    const ges=zahl(g('Verspätung gesamt (min)'));
+    if(!gut||!legs.length||ges==null){fehler++;continue}
+    const u=g('Verursacht durch');let urs=u==='Umstieg'?'umstieg':null;
+    if(u&&!urs)legs.forEach((x,i)=>{if(x.l===u&&(urs==null||x.min>legs[urs].min||x.st==='aus'))urs=i});
+    fahrten.push({d,r,v:null,legs,ab:zeit(g('Abfahrt Soll')),soll:zeit(g('Ankunft Soll')),ist:zeit(g('Ankunft Ist')),ges,urs,grund:g('Grund').slice(0,80),notiz:g('Notiz').slice(0,500)});
+  }
+  return {fahrten,fehler};
+}
+const freiP=(D,d)=>{for(let i=1;i<100;i++)if(!D.fahrten[d+'|p'+i]&&!D.entwurf[d+'|p'+i])return'p'+i;return null};
+/* Fahrten ergänzen: gleicher Tag und gleiche Richtung wird überschrieben, gleiche Privatfahrten nicht verdoppelt */
+function ergaenzen(D,liste){
+  const bild=t=>JSON.stringify([t.legs.map(x=>[x.l,x.von,x.nach]),t.soll,t.ist]);let n=0;
+  for(const t of liste){let r=t.r;
+    if(privat(r)){const da=Object.values(D.fahrten).find(x=>x.d===t.d&&privat(x.r)&&bild(x)===bild(t));r=da?da.r:freiP(D,t.d);if(!r)continue}
+    else{delete D.tage[t.d];delete D.entwurf[t.d+'|'+r]}
+    D.fahrten[t.d+'|'+r]={...t,r};n++}
+  return n;
+}
 /* Prüft geladene Daten streng, wirft bei Unsinn */
 function pruefen(x){
   const L=leer(),S=(v,n)=>typeof v==='string'?v.slice(0,n):'',Z=v=>Number.isInteger(v)&&v>=0?Math.min(v,999):0,ZT=v=>/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?v:'',DT=/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   if(!x||typeof x!=='object'||typeof x.fahrten!=='object'||!x.fahrten)throw Error('Format');
-  const fahrt=(t,k)=>{const[d,r]=k.split('|');if(!DT.test(d)||!RICHTUNGEN[r]||!t||!Array.isArray(t.legs)||!t.legs.length)return null;
-    const legs=t.legs.slice(0,8).map(l=>({l:S(l.l,8)||'?',von:S(l.von,60),nach:S(l.nach,60),min:l.st==='aus'?0:Z(l.min),st:['ok','aus','ersatz'].includes(l.st)?l.st:'ok'}));
-    return {d,r,v:Number.isInteger(t.v)?t.v:null,legs,soll:ZT(t.soll),ist:ZT(t.ist),ges:t.ges==null?null:Z(t.ges),urs:t.urs==='umstieg'?'umstieg':Number.isInteger(t.urs)&&legs[t.urs]?t.urs:null,grund:S(t.grund,80),notiz:S(t.notiz,500)}};
+  const fahrt=(t,k)=>{const[d,r]=k.split('|');if(!DT.test(d)||!(RICHTUNGEN[r]||privat(r))||!t||!Array.isArray(t.legs)||!t.legs.length)return null;
+    const legs=t.legs.slice(0,8).map(l=>({l:S(l.l,12)||'?',von:S(l.von,60),nach:S(l.nach,60),min:l.st==='aus'?0:Z(l.min),st:['ok','aus','ersatz'].includes(l.st)?l.st:'ok'}));
+    return {d,r,v:Number.isInteger(t.v)?t.v:null,legs,ab:ZT(t.ab),soll:ZT(t.soll),ist:ZT(t.ist),ges:t.ges==null?null:Z(t.ges),urs:t.urs==='umstieg'?'umstieg':Number.isInteger(t.urs)&&legs[t.urs]?t.urs:null,grund:S(t.grund,80),notiz:S(t.notiz,500)}};
   for(const f of['fahrten','entwurf'])for(const[k,t]of Object.entries(x[f]||{})){const n=fahrt(t,k);if(n){if(f==='fahrten'&&n.ges==null)n.ges=gesamt(n)??Math.max(...n.legs.map(l=>l.min));L[f][k]=n}}
   for(const[d,a]of Object.entries(x.tage||{}))if(DT.test(d)&&TAGARTEN[a])L.tage[d]=a;
-  if(Array.isArray(x.verb)){const v=x.verb.filter(v=>v&&Number.isInteger(v.id)&&Array.isArray(v.legs)&&v.legs.length).map(v=>({id:v.id,start:S(v.start,60),legs:v.legs.slice(0,8).map(l=>[S(l&&l[0],8)||'?',S(l&&l[1],60)])}));if(v.length)L.verb=v}
+  if(Array.isArray(x.verb)){const v=x.verb.filter(v=>v&&Number.isInteger(v.id)&&Array.isArray(v.legs)&&v.legs.length).map(v=>({id:v.id,start:S(v.start,60),legs:v.legs.slice(0,8).map(l=>[S(l&&l[0],12)||'?',S(l&&l[1],60)])}));if(v.length)L.verb=v}
   const o=x.opt||{};if(DT.test(o.start))L.opt.start=o.start;if(Array.isArray(o.tage))L.opt.tage=o.tage.filter(n=>Number.isInteger(n)&&n>=0&&n<7);
-  if(DT.test(o.sicherung))L.opt.sicherung=o.sicherung;L.opt.naechste=Math.max(5,...L.verb.map(v=>v.id+1),Number.isInteger(o.naechste)?o.naechste:0);
+  if(DT.test(o.sicherung))L.opt.sicherung=o.sicherung;if(DT.test(o.spaeter))L.opt.spaeter=o.spaeter;
+  for(const r of['hin','rueck']){const q=o.std&&o.std[r];if(q)L.opt.std[r]={v:L.verb.some(v=>v.id===q.v)?q.v:null,ab:ZT(q.ab),an:ZT(q.an)}}
+  L.opt.naechste=Math.max(5,...L.verb.map(v=>v.id+1),Number.isInteger(o.naechste)?o.naechste:0);
   return L;
 }
 
@@ -310,7 +357,7 @@ const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const $=s=>document.querySelector(s);
 let D=leer(),speicherFehler=false,offline=false;
 const heute=()=>iso(new Date());
-const S={seite:'fahrt',d:heute(),r:'hin',mon:heute().slice(0,7),art:'monat',per:heute().slice(0,7),sel:null,zuletzt:heute(),fragt:false};
+const S={seite:'fahrt',d:heute(),r:'hin',mon:heute().slice(0,7),art:'monat',kat:'arbeit',per:heute().slice(0,7),sel:null,zuletzt:heute(),fragt:false};
 
 function laden(){
   let roh=null;try{roh=localStorage.getItem(SCHLUESSEL)}catch(e){speicherFehler=true;return}
@@ -350,9 +397,9 @@ const zaehler=(wert,was,name,gross)=>`<span class="zaehler${gross?' gross':''}">
 const key=(d=S.d,r=S.r)=>d+'|'+r;
 function letzte(r,v){let b=null;for(const t of Object.values(D.fahrten))if(t.r===r&&(v==null||t.v===v)&&(!b||t.d>b.d))b=t;return b}
 function neueFahrt(d,r,vid){
-  const l=letzte(r);let v=D.verb.find(x=>x.id===(vid??(l&&l.v)))||D.verb[0];
-  const s=letzte(r,v.id);
-  return {d,r,v:v.id,legs:legsAus(v,r),soll:s?s.soll:'',ist:'',ges:null,urs:null,grund:'',notiz:''};
+  const l=letzte(r),q=D.opt.std[r];let v=D.verb.find(x=>x.id===(vid??q.v??(l&&l.v)))||D.verb[0];
+  const s=letzte(r,v.id),e=q.v==null||q.v===v.id;
+  return {d,r,v:v.id,legs:legsAus(v,r),ab:(e&&q.ab)||(s&&s.ab)||'',soll:(e&&q.an)||(s&&s.soll)||'',ist:'',ges:null,urs:null,grund:'',notiz:''};
 }
 const aktuell=()=>D.entwurf[key()]||D.fahrten[key()]||neueFahrt(S.d,S.r);
 function aendern(fn){const t=JSON.parse(JSON.stringify(aktuell()));fn(t);D.entwurf[key()]=t;sichern();zeichne()}
@@ -363,51 +410,53 @@ function speichern(t){
   const g=gesamt(t);
   if(g==null){S.fragt=true;zeichne();const e=$('#gesamt');e&&e.scrollIntoView({block:'center',behavior:'smooth'});melde('Trag noch ein, wie viele Minuten später du am Ziel warst.');return}
   t.ges=g;if(g===0){t.urs=null;t.grund=''}else t.urs=ursache(t);
-  const k=key(t.d,t.r);D.fahrten[k]=t;delete D.entwurf[k];delete D.tage[t.d];S.fragt=false;
+  const k=key(t.d,t.r);D.fahrten[k]=t;delete D.entwurf[k];if(!privat(t.r))delete D.tage[t.d];S.fragt=false;
   if(!sichern()){zeichne();melde('Speichern hat nicht geklappt. Der Speicher auf dem iPhone ist voll oder gesperrt.');return}
-  zeichne();melde(RICHTUNGEN[t.r]+' gespeichert: '+plus(g));
+  zeichne();melde(rName(t.r)+' gespeichert: '+plus(g));
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 }
 function tafelzeile(r){
   const f=D.fahrten[key(S.d,r)],e=D.entwurf[key(S.d,r)],t=e||f||neueFahrt(S.d,r),ziel=t.legs[t.legs.length-1].nach;
   let st;if(e)st=`<span class="stand offen">nicht gespeichert</span>`;else if(f)st=`<span class="stand ${f.ges?'plus':''}">${plus(f.ges)}</span>`;else st=`<span class="stand offen">offen</span>`;
-  return `<button type="button" class="tafelzeile" data-a="richtung" data-w="${r}" aria-pressed="${S.r===r}"><span class="wo">${RICHTUNGEN[r]}${t.soll?', an '+h(t.soll):''}</span><span class="ziel">${h(ziel)}</span>${st}</button>`;
+  return `<button type="button" class="tafelzeile" data-a="richtung" data-w="${r}" aria-pressed="${S.r===r}"><span class="wo">${rName(r)}${t.ab?', ab '+h(t.ab):''}${t.soll?', an '+h(t.soll):''}</span><span class="ziel">${h(ziel)}</span>${st}</button>`;
 }
+const privKeys=d=>[...new Set([...Object.keys(D.fahrten),...Object.keys(D.entwurf)])].filter(k=>k.startsWith(d+'|p')).map(k=>k.split('|')[1]).sort((a,b)=>a.slice(1)-b.slice(1));
 function kopfFahrt(){
   const f=feiertag(S.d),h0=heute(),rel=S.d===h0?'Heute':S.d===plusTage(h0,-1)?'Gestern':S.d.slice(0,4);
-  return `<div class="blaettern"><button type="button" data-a="tag" data-w="-1" aria-label="Vorheriger Tag">‹</button><h1>${datLang(S.d)}<small>${rel}${f?', '+f:''}</small></h1><button type="button" data-a="tag" data-w="1" aria-label="Nächster Tag">›</button></div>${D.tage[S.d]?'':tafelzeile('hin')+tafelzeile('rueck')}`;
+  return `<div class="blaettern"><button type="button" data-a="tag" data-w="-1" aria-label="Vorheriger Tag">‹</button><h1>${datLang(S.d)}<small>${rel}${f?', '+f:''}</small></h1><button type="button" data-a="tag" data-w="1" aria-label="Nächster Tag">›</button></div>${D.tage[S.d]?'':tafelzeile('hin')+tafelzeile('rueck')}${privKeys(S.d).map(tafelzeile).join('')}${S.d<=h0?'<button type="button" class="privneu" data-a="privat">+ Privatfahrt eintragen</button>':''}`;
 }
 function hinweise(mitSicherung=true){
   let o='';
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),app=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   if(speicherFehler)o+=`<div class="hinweis"><b>Diese Seite kann nichts speichern.</b> Öffne die App in Safari ohne privaten Modus oder über das Icon auf dem Home-Bildschirm.</div>`;
   if(ios&&!app)o+=`<div class="hinweis"><b>Leg die App zuerst auf den Home-Bildschirm.</b> Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Trag deine Fahrten nur dort ein, denn Safari und das Icon speichern getrennt.</div>`;
-  const n=Object.keys(D.fahrten).length,s=D.opt.sicherung,erste=Object.keys(D.fahrten).sort()[0];
-  const alt=s||(erste&&erste.slice(0,10));
-  if(mitSicherung&&n>=8&&alt&&Math.round((dat(heute())-dat(alt))/864e5)>30)o+=`<div class="hinweis">${s?'Deine letzte Sicherung ist vom '+datDE(s)+'.':'Du hast deine Fahrten noch nicht gesichert.'}<div class="reihe"><button type="button" class="taste" data-a="sicherung">Jetzt sichern</button></div></div>`;
+  const s=D.opt.sicherung,qs=quartal(heute());
+  if(mitSicherung&&Object.values(D.fahrten).some(t=>t.d<qs)&&(!s||s<qs)&&(!D.opt.spaeter||D.opt.spaeter<=heute()))o+=`<div class="hinweis"><b>Neues Quartal, Zeit für eine Sicherung.</b> ${s?'Die letzte ist vom '+datDE(s)+'.':'Bisher gibt es noch keine.'}<div class="reihe"><button type="button" class="taste" data-a="sicherung">Jetzt sichern</button><button type="button" class="taste" data-a="spaeter">In einer Woche erinnern</button></div></div>`;
   return o;
 }
+/* zuletzt gefahrene private Strecken als Vorschlag */
+function privRouten(t){const b=x=>x.legs.map(y=>y.l+y.von+y.nach).join('|'),da=new Set([b(t)]);return Object.values(D.fahrten).filter(x=>privat(x.r)).sort((x,y)=>folge(y).localeCompare(folge(x))).filter(x=>!da.has(b(x))&&da.add(b(x))).slice(0,5)}
 function seiteFahrt(){
-  const art=D.tage[S.d],k=key(),fertig=D.fahrten[k],entw=D.entwurf[k],t=aktuell(),zukunft=S.d>heute();
-  const beide=D.fahrten[S.d+'|hin']||D.fahrten[S.d+'|rueck']||entw;
+  const art=D.tage[S.d],k=key(),fertig=D.fahrten[k],entw=D.entwurf[k],t=aktuell(),zukunft=S.d>heute(),pv=privat(S.r);
+  const beide=D.fahrten[S.d+'|hin']||D.fahrten[S.d+'|rueck']||(entw&&!pv);
   const tagwahl=beide?'':`<section class="block" data-k="tagart"><label class="feld">An diesem Tag<select data-i="tagart">${opt([['','Weg zur Arbeit'],...Object.entries(TAGARTEN)],art||'')}</select></label></section>`;
-  if(art)return hinweise()+`<section class="block" data-k="frei"><h2>${TAGARTEN[art]}</h2><p class="leise">Dieser Tag zählt nicht in die Statistik.</p></section>`+tagwahl;
+  if(art&&!pv)return hinweise()+`<section class="block" data-k="frei"><h2>${TAGARTEN[art]}</h2><p class="leise">Dieser Tag zählt nicht in die Statistik. Privatfahrten kannst du trotzdem eintragen.</p></section>`+tagwahl;
   if(zukunft)return hinweise()+`<section class="block" data-k="zuk"><h2>Dieser Tag kommt noch</h2><p class="leise">Fahrten kannst du ab dem Tag selbst eintragen. Urlaub oder Homeoffice geht schon jetzt.</p></section>`+tagwahl;
   const g=gesamt(t),clean=sauber(t),max=Math.max(...t.legs.map(x=>x.min)),let_=t.legs[t.legs.length-1],u=ursache(t);
   let o=hinweise();
-  if(!fertig&&!entw)o+=`<button type="button" data-k="schnell" class="taste gut voll" style="margin-bottom:12px" data-a="puenktlich">Alles pünktlich</button>`;
-  o+=`<section class="block" data-k="weg"><h2>Welche Bahnen, wie viel zu spät?</h2><div class="verb" role="group" aria-label="Verbindung">${D.verb.map(v=>{const l=v.legs.map(x=>x[0]);if(S.r==='rueck')l.reverse();return `<button type="button" data-a="verb" data-w="${v.id}" aria-pressed="${v.id===t.v}" aria-label="${h(l.join(', dann '))}">${l.map(li).join('')}</button>`}).join('')}</div>
+  if(!fertig&&(!entw||pv&&sauber(t)&&t.ges==null))o+=`<button type="button" data-k="schnell" class="taste gut voll" style="margin-bottom:12px" data-a="puenktlich">Alles pünktlich</button>`;
+  o+=`<section class="block" data-k="weg"><h2>Welche Bahnen, wie viel zu spät?</h2><div class="verb" role="group" aria-label="Verbindung">${pv?privRouten(t).map((x,i)=>`<button type="button" data-a="privRoute" data-w="${i}" aria-pressed="false" aria-label="${h(x.legs[0].von+' bis '+x.legs[x.legs.length-1].nach)}">${x.legs.map(y=>li(y.l)).join('')}<span>${h(x.legs[x.legs.length-1].nach)}</span></button>`).join(''):D.verb.map(v=>{const l=v.legs.map(x=>x[0]);if(S.r==='rueck')l.reverse();return `<button type="button" data-a="verb" data-w="${v.id}" aria-pressed="${v.id===t.v}" aria-label="${h(l.join(', dann '))}">${l.map(li).join('')}</button>`}).join('')}<button type="button" data-a="strecke" aria-pressed="${!pv&&t.v==null}">${pv?'Strecke ändern':'Andere Strecke'}</button></div>
   <ol class="band"><li class="halt"><i></i>${h(t.legs[0].von)}</li>${t.legs.map((x,i)=>`<li><div class="teil" style="--f:${farbe(x.l)}"><div class="strang"></div><div class="felder"><span class="liwahl">${li(x.l)}<select data-i="linie" data-n="${i}" aria-label="Linie ${i+1}">${opt((LINIEN[x.l]?[]:[[x.l,x.l]]).concat(Object.keys(LINIEN).map(l=>[l,l])),x.l)}</select></span><select data-i="status" data-n="${i}" aria-label="${h(x.l)}: Status">${opt([['ok','gefahren'],['aus','ausgefallen'],['ersatz','Ersatzbus']],x.st)}</select>${x.st==='aus'?'<span class="fern">fiel aus</span>':zaehler(x.min,'leg'+i,'Verspätung '+x.l)}</div></div><div class="halt"><i></i>${h(x.nach)}</div></li>`).join('')}</ol></section>`;
   const vor=[...new Set([0,let_.st==='aus'?0:let_.min,max])];
-  o+=`<section class="block" data-k="ges"><div id="gesamt" class="${S.fragt&&g==null?'fragt':''}"><h2>Wie viel später am Ziel?</h2><div class="zeiten"><label class="feld">Ankunft Soll<input type="time" data-i="soll" value="${h(t.soll)}"></label><label class="feld">Ankunft Ist<input type="time" data-i="ist" value="${h(t.ist)}"></label>${S.d===heute()?'<button type="button" class="taste" data-a="jetzt">Jetzt</button>':'<span></span>'}</div>
+  o+=`<section class="block" data-k="ges"><div id="gesamt" class="${S.fragt&&g==null?'fragt':''}"><h2>Wie viel später am Ziel?</h2><div class="zeiten"><label class="feld">Abfahrt Soll<input type="time" data-i="ab" value="${h(t.ab)}"></label><label class="feld">Ankunft Soll<input type="time" data-i="soll" value="${h(t.soll)}"></label><label class="feld">Ankunft Ist<input type="time" data-i="ist" value="${h(t.ist)}"></label>${S.d===heute()?'<button type="button" class="taste" data-a="jetzt">Jetzt</button>':''}</div>
   <div class="gesamt">${zaehler(g,'ges','Verspätung gesamt',true)}<span class="einheit">min gesamt</span></div>
   ${!clean&&t.ges==null?`<div class="reihe abst">${vor.map(v=>`<button type="button" class="taste" data-a="gesSetz" data-w="${v}">${v===0?'0, Anschluss erreicht':'+'+v+' min'}</button>`).join('')}</div>`:''}
   <p class="leise abst">Gezählt wird, wie viel später du am Ziel „${h(let_.nach)}“ warst. Das ist nicht immer die Summe der einzelnen Bahnen.</p></div>
   ${g?`<div class="abst"><h3>Welche Bahn war schuld?</h3><div class="reihe" role="group">${t.legs.map((x,i)=>`<button type="button" class="taste" data-a="urs" data-w="${i}" aria-pressed="${u===i}">${h(x.l)}</button>`).join('')}<button type="button" class="taste" data-a="urs" data-w="umstieg" aria-pressed="${u==='umstieg'}">Nur der Umstieg</button></div></div><div class="abst"><label class="feld">Grund, wenn bekannt<select data-i="grund">${opt([['','Kein Grund'],...GRUENDE.concat(t.grund&&!GRUENDE.includes(t.grund)?[t.grund]:[]).map(x=>[x,x])],t.grund)}</select></label></div>`:''}
   <div class="abst"><label class="feld">Notiz<textarea rows="2" maxlength="500" data-i="notiz">${h(t.notiz)}</textarea></label></div></section>`;
-  if(!fertig||entw)o+=`<div class="klebt" data-k="sp"><button type="button" class="taste haupt voll" data-a="speichern">${fertig?'Änderungen speichern':RICHTUNGEN[S.r]+' speichern'}</button></div>`;
+  if(!fertig||entw)o+=`<div class="klebt" data-k="sp"><button type="button" class="taste haupt voll" data-a="speichern">${fertig?'Änderungen speichern':rName(S.r)+' speichern'}</button></div>`;
   if(entw)o+=`<button type="button" class="textlink" data-k="verw" data-a="verwerfen">${fertig?'Änderungen verwerfen':'Eingaben verwerfen'}</button>`;
-  else if(fertig)o+=`<button type="button" class="textlink" data-k="loe" data-a="loeschen">${RICHTUNGEN[S.r]} löschen</button>`;
+  else if(fertig)o+=`<button type="button" class="textlink" data-k="loe" data-a="loeschen">${rName(S.r)} löschen</button>`;
   return o+tagwahl;
 }
 
@@ -419,28 +468,29 @@ const zeitraum=p=>Object.values(D.fahrten).filter(t=>t.d.startsWith(p));
 const kopfPeriode=(titel,wahl)=>`${wahl||''}<div class="blaettern"><button type="button" data-a="per" data-w="-1" aria-label="Zurück">‹</button><h1>${titel}</h1><button type="button" data-a="per" data-w="1" aria-label="Weiter">›</button></div>`;
 function fahrtzeile(t){
   const g=t.ges,u=ursName(t);
-  return `<button type="button" class="fahrt" data-a="oeffne" data-w="${key(t.d,t.r)}"><span class="dat"><b>${dat(t.d).getDate()}.${dat(t.d).getMonth()+1}. ${WT[dat(t.d).getDay()]}</b>${t.r==='hin'?'Hin':'Rück'}</span><span class="einzeln">${t.legs.map(x=>`<span>${li(x.l)}${x.st==='aus'?'Ausfall':x.st==='ersatz'?'Ersatz '+(x.min?'+'+x.min:'0'):x.min?'+'+x.min:'0'}</span>`).join('')}</span><span class="sum ${g?'v':'p'}">${g?'+'+g+' min':'pünktlich'}</span>${g?`<span class="urs">${u==='Umstieg'?'Umstieg':h(u)+' war schuld'}${t.grund?', '+h(t.grund):''}</span>`:''}</button>`;
+  return `<button type="button" class="fahrt" data-a="oeffne" data-w="${key(t.d,t.r)}"><span class="dat"><b>${dat(t.d).getDate()}.${dat(t.d).getMonth()+1}. ${WT[dat(t.d).getDay()]}</b>${t.r==='hin'?'Hin':t.r==='rueck'?'Rück':'Privat'}</span><span class="einzeln">${t.legs.map(x=>`<span>${li(x.l)}${x.st==='aus'?'Ausfall':x.st==='ersatz'?'Ersatz '+(x.min?'+'+x.min:'0'):x.min?'+'+x.min:'0'}</span>`).join('')}</span><span class="sum ${g?'v':'p'}">${g?'+'+g+' min':'pünktlich'}</span>${g?`<span class="urs">${u==='Umstieg'?'Umstieg':h(u)+' war schuld'}${t.grund?', '+h(t.grund):''}</span>`:''}</button>`;
 }
 function seiteKalender(){
   const m=S.mon,h0=heute(),erster=m+'-01',ende=monEnde(m),vor=(dat(erster).getDay()+6)%7,fe=new Set(fehlend(erster,ende,D,h0));
   let z=['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<div class="wt">${x}</div>`).join('')+'<span></span>'.repeat(vor);
   for(let d=erster;d<=ende;d=plusTage(d,1)){
-    const a=D.fahrten[d+'|hin'],b=D.fahrten[d+'|rueck'],art=D.tage[d],ruhe=!D.opt.tage.includes(dat(d).getDay())||feiertag(d);
+    const a=D.fahrten[d+'|hin'],b=D.fahrten[d+'|rueck'],art=D.tage[d],pr=Object.values(D.fahrten).filter(t=>t.d===d&&privat(t.r)),pm=pr.reduce((s,t)=>s+t.ges,0),ruhe=!D.opt.tage.includes(dat(d).getDay())||feiertag(d);
     const m1=t=>t?`<span class="m ${t.ges?'v':'p'}">${t.ges?'+'+t.ges:'0'}</span>`:'<span class="m n"></span>';
-    const wort=[a&&'Hinfahrt '+plus(a.ges),b&&'Rückfahrt '+plus(b.ges),art&&TAGARTEN[art],feiertag(d),fe.has(d)&&'kein Eintrag'].filter(Boolean).join(', ');
-    z+=`<button type="button" class="tag${ruhe&&!a&&!b?' ruhe':''}${d===h0?' heute':''}${fe.has(d)?' fehlt':''}" data-a="tagAuf" data-w="${d}" aria-label="${datLang(d)}${wort?': '+wort:''}"><span class="nr">${dat(d).getDate()}</span>${a||b?m1(a)+m1(b):art?`<span class="art">${art==='homeoffice'?'HO':TAGARTEN[art]}</span>`:fe.has(d)?'<span class="art fe">fehlt</span>':''}</button>`;
+    const wort=[a&&'Hinfahrt '+plus(a.ges),b&&'Rückfahrt '+plus(b.ges),art&&TAGARTEN[art],pr.length&&'Privat '+plus(pm),feiertag(d),fe.has(d)&&'kein Eintrag'].filter(Boolean).join(', ');
+    z+=`<button type="button" class="tag${ruhe&&!a&&!b?' ruhe':''}${d===h0?' heute':''}${fe.has(d)?' fehlt':''}" data-a="tagAuf" data-w="${d}" aria-label="${datLang(d)}${wort?': '+wort:''}"><span class="nr">${dat(d).getDate()}</span>${a||b?m1(a)+m1(b):art?`<span class="art">${art==='homeoffice'?'HO':TAGARTEN[art]}</span>`:fe.has(d)?'<span class="art fe">fehlt</span>':''}${pr.length?`<span class="m ${pm?'v':'p'}">P ${pm?'+'+pm:'0'}</span>`:''}</button>`;
   }
-  const liste=zeitraum(m).sort((a,b)=>(b.d+(b.r==='hin'?0:1)).localeCompare(a.d+(a.r==='hin'?0:1)));
+  const liste=zeitraum(m).sort((a,b)=>folge(b).localeCompare(folge(a)));
   const ho=Object.keys(D.tage).some(d=>d.startsWith(m)&&D.tage[d]==='homeoffice');
-  return `<section class="block" data-k="kal"><div class="kal">${z}</div><div class="legende"><span><i style="background:var(--gut)"></i>pünktlich</span><span><i style="background:var(--spaet)"></i>Minuten zu spät</span><span>Oben Hinfahrt, unten Rückfahrt</span>${ho?'<span>HO: Homeoffice</span>':''}</div></section>
+  return `<section class="block" data-k="kal"><div class="kal">${z}</div><div class="legende"><span><i style="background:var(--gut)"></i>pünktlich</span><span><i style="background:var(--spaet)"></i>Minuten zu spät</span><span>Oben Hinfahrt, unten Rückfahrt</span>${ho?'<span>HO: Homeoffice</span>':''}${liste.some(t=>privat(t.r))?'<span>P: Privatfahrten</span>':''}</div></section>
   <section class="block" data-k="liste"><h2>Fahrten im ${MON[+m.slice(5)-1]}</h2>${liste.length?liste.map(fahrtzeile).join(''):'<p class="leise">Noch keine Fahrten. Tippe im Kalender auf einen Tag, um eine einzutragen.</p>'}</section>`;
 }
 
 /* ---------- Statistik ---------- */
 function achse(max){const st=[1,2,5,10,15,20,30,60,120,180,240,300,600,1200,1800,3000,6000,12000].find(s=>max/s<=4)||Math.ceil(max/4);const n=Math.max(1,Math.ceil(max/st));return Array.from({length:n+1},(_,i)=>i*st)}
+const statFahrten=()=>zeitraum(S.per).filter(t=>S.kat==='alle'||(S.kat==='privat')===privat(t.r));
 function reihen(){
-  const p=S.per,l=zeitraum(p),A=auswerten(l);
-  if(S.art==='monat'){const n=dat(monEnde(p)).getDate();return Array.from({length:n},(_,i)=>{const d=p+'-'+zwei(i+1),T=A.tage[d];return{x:i+1,lab:(i+1)%5===0||i===0?String(i+1):'',min:T?T.min:0,n:T?T.n:0,titel:datKurz(d),zusatz:T?[T.hin!=null&&'Hin '+(T.hin?'+'+T.hin:'pünktlich'),T.rueck!=null&&'Rück '+(T.rueck?'+'+T.rueck:'pünktlich')].filter(Boolean).join(', '):'keine Fahrt'}})}
+  const p=S.per,l=statFahrten(),A=auswerten(l);
+  if(S.art==='monat'){const n=dat(monEnde(p)).getDate();return Array.from({length:n},(_,i)=>{const d=p+'-'+zwei(i+1),T=A.tage[d];return{x:i+1,lab:(i+1)%5===0||i===0?String(i+1):'',min:T?T.min:0,n:T?T.n:0,titel:datKurz(d),zusatz:T?[T.hin!=null&&'Hin '+(T.hin?'+'+T.hin:'pünktlich'),T.rueck!=null&&'Rück '+(T.rueck?'+'+T.rueck:'pünktlich'),T.privat!=null&&'Privat '+(T.privat?'+'+T.privat:'pünktlich')].filter(Boolean).join(', '):'keine Fahrt'}})}
   return MON.map((m,i)=>{const a=auswerten(l.filter(t=>+t.d.slice(5,7)===i+1));return{x:i+1,lab:m[0],min:a.min,n:a.n,a,titel:m,zusatz:a.n?a.p+' von '+a.n+' Fahrten pünktlich':'keine Fahrten'}});
 }
 function diagramm(R){
@@ -453,17 +503,17 @@ function diagramm(R){
 const quote=(p,n)=>n?Math.round(100*p/n)+' %':'–';
 const schnitt=(m,n)=>n?komma(m/n)+' min':'–';
 function balkenliste(z){const mx=Math.max(...z.map(x=>x.w),.0001);return z.map(x=>`<div class="wb"><span>${h(x.t)}</span><span class="b">${x.w?`<i style="width:${(x.w/mx*62).toFixed(1)}%"></i>`:''}${x.l}</span></div>`).join('')}
-function kopfStat(){return kopfPeriode(S.art==='monat'?monName(S.per):S.per,`<div class="wahl" role="group" aria-label="Zeitraum"><button type="button" data-a="art" data-w="monat" aria-pressed="${S.art==='monat'}">Monat</button><button type="button" data-a="art" data-w="jahr" aria-pressed="${S.art==='jahr'}">Jahr</button></div>`)}
+function kopfStat(){return kopfPeriode(S.art==='monat'?monName(S.per):S.per,`<div class="wahl" role="group" aria-label="Zeitraum"><button type="button" data-a="art" data-w="monat" aria-pressed="${S.art==='monat'}">Monat</button><button type="button" data-a="art" data-w="jahr" aria-pressed="${S.art==='jahr'}">Jahr</button></div>${Object.keys(D.fahrten).some(k=>k.includes('|p'))?`<div class="wahl" role="group" aria-label="Kategorie">${[['arbeit','Arbeitsweg'],['privat','Privat'],['alle','Alle']].map(([k,n])=>`<button type="button" data-a="kat" data-w="${k}" aria-pressed="${S.kat===k}">${n}</button>`).join('')}</div>`:''}`)}
 function seiteStat(){
-  const l=zeitraum(S.per),A=auswerten(l),von=S.art==='monat'?S.per+'-01':S.per+'-01-01',bis=S.art==='monat'?monEnde(S.per):S.per+'-12-31',fe=fehlend(von,bis,D,heute());
-  const feh=fe.length?`<section class="block" data-k="fe"><p>${fe.length===1?'Ein Arbeitstag ist':fe.length+' Arbeitstage sind'} noch ohne Eintrag.</p><button type="button" class="textlink" data-a="oeffne" data-w="${fe[0]}|hin">${datKurz(fe[0])} nachtragen</button></section>`:'';
+  const l=statFahrten(),A=auswerten(l),von=S.art==='monat'?S.per+'-01':S.per+'-01-01',bis=S.art==='monat'?monEnde(S.per):S.per+'-12-31',fe=fehlend(von,bis,D,heute());
+  const feh=fe.length&&S.kat!=='privat'?`<section class="block" data-k="fe"><p>${fe.length===1?'Ein Arbeitstag ist':fe.length+' Arbeitstage sind'} noch ohne Eintrag.</p><button type="button" class="textlink" data-a="oeffne" data-w="${fe[0]}|hin">${datKurz(fe[0])} nachtragen</button></section>`:'';
   if(!A.n)return `<section class="block" data-k="leer"><h2>Noch keine Fahrten</h2><p class="leise">Sobald du ${S.art==='monat'?'in diesem Monat':'in diesem Jahr'} eine Fahrt einträgst, steht hier die Auswertung.</p></section>`+feh;
   const R=reihen(),v=A.n-A.p;
   let o=`<section class="block" data-k="q"><div class="quote"><b>${quote(A.p,A.n)}</b><span>${A.p} von ${A.n} Fahrten pünktlich</span></div><div class="teiler" aria-hidden="true">${A.p?`<i class="p" style="flex:${A.p}"></i>`:''}${v?`<i class="v" style="flex:${v}"></i>`:''}</div><div class="zw"><span>${A.p} pünktlich</span><span>${v} verspätet</span></div>
   <dl class="zahlen"><div><dt>Verspätung gesamt</dt><dd>${dauer(A.min)}</dd></div><div><dt>Schnitt pro Fahrt</dt><dd>${schnitt(A.min,A.n)}</dd></div><div><dt>Schnitt, wenn verspätet</dt><dd>${schnitt(A.min,v)}</dd></div><div><dt>Größte Verspätung</dt><dd>${A.max} min</dd></div></dl></section>`;
   o+=`<section class="block" data-k="d${S.art}"><h2>Minuten pro ${S.art==='monat'?'Tag':'Monat'}</h2>${diagramm(R)}</section>`;
   if(S.art==='jahr')o+=`<section class="block" data-k="mt"><h2>Monate</h2><div class="rollt"><table><thead><tr><th>Monat</th><th>Fahrten</th><th>pünktlich</th><th>Minuten</th></tr></thead><tbody>${R.filter(r=>r.n).map(r=>`<tr><td>${r.titel}</td><td>${r.n}</td><td>${quote(r.a.p,r.n)}</td><td>${r.min}</td></tr>`).join('')}</tbody></table></div></section>`;
-  o+=`<section class="block" data-k="ri"><h2>Hin und zurück</h2><div class="rollt"><table><thead><tr><th></th><th>Fahrten</th><th>pünktlich</th><th>Minuten</th><th>Schnitt</th></tr></thead><tbody>${['hin','rueck'].map(r=>{const x=A.ri[r];return `<tr><td>${RICHTUNGEN[r]}</td><td>${x.n}</td><td>${quote(x.p,x.n)}</td><td>${x.min}</td><td>${x.n?komma(x.min/x.n):'–'}</td></tr>`}).join('')}</tbody></table></div></section>`;
+  if(S.kat!=='privat')o+=`<section class="block" data-k="ri"><h2>${S.kat==='alle'?'Hin, zurück und privat':'Hin und zurück'}</h2><div class="rollt"><table><thead><tr><th></th><th>Fahrten</th><th>pünktlich</th><th>Minuten</th><th>Schnitt</th></tr></thead><tbody>${['hin','rueck','privat'].filter(r=>r!=='privat'||A.ri.privat.n).map(r=>{const x=A.ri[r];return `<tr><td>${rName(r)}</td><td>${x.n}</td><td>${quote(x.p,x.n)}</td><td>${x.min}</td><td>${x.n?komma(x.min/x.n):'–'}</td></tr>`}).join('')}</tbody></table></div></section>`;
   const Ls=Object.entries(A.linien).sort((a,b)=>b[1].umin-a[1].umin||b[1].min-a[1].min);
   o+=`<section class="block" data-k="li"><h2>Einzelne Bahnen</h2><div class="rollt"><table><thead><tr><th></th><th>Fahrten</th><th>pünktlich</th><th>eigene Minuten</th><th>schuld an</th></tr></thead><tbody>${Ls.map(([n,x])=>`<tr><td>${li(n)}</td><td>${x.n}</td><td>${quote(x.p,x.n)}</td><td>${x.min}</td><td>${x.umin} min</td></tr>`).join('')}${A.umstieg.n?`<tr><td>Umstieg</td><td></td><td></td><td></td><td>${A.umstieg.min} min</td></tr>`:''}</tbody></table></div><p class="leise abst">„Schuld an“ zählt die Gesamtminuten der Fahrten, bei denen diese Bahn die Verspätung verursacht hat.</p></section>`;
   const wt=[1,2,3,4,5,6,0].filter(w=>A.wt[w]).map(w=>({t:WTL[w],w:A.wt[w].min/A.wt[w].n,l:komma(A.wt[w].min/A.wt[w].n)+' min'}));
@@ -472,7 +522,7 @@ function seiteStat(){
   if(st.length>1)o+=`<section class="block" data-k="st"><h2>Schnitt nach geplanter Ankunft</h2>${balkenliste(st)}</section>`;
   const gr=Object.entries(A.gruende).sort((a,b)=>b[1]-a[1]).slice(0,3);
   const F=[];
-  if(A.schlimm)F.push([`Schlimmster Tag: ${datKurz(A.schlimm.d)}`,dauer(A.schlimm.min)+' Verspätung'+(A.schlimm.n===2?' auf beiden Fahrten zusammen':'')]);
+  if(A.schlimm)F.push([`Schlimmster Tag: ${datKurz(A.schlimm.d)}`,dauer(A.schlimm.min)+' Verspätung'+(A.schlimm.n>1?' auf '+A.schlimm.n+' Fahrten zusammen':'')]);
   if(A.serie.n>1)F.push([`Längste pünktliche Serie: ${A.serie.n} Fahrten`,A.serie.von===A.serie.bis?datKurz(A.serie.von):datKurz(A.serie.von)+' bis '+datKurz(A.serie.bis)]);
   if(A.aus||A.ersatz)F.push([`${A.aus} ${A.aus===1?'Ausfall':'Ausfälle'}, ${A.ersatz} Mal Ersatzverkehr`,'gezählt pro Bahn']);
   if(gr.length)F.push(['Häufigste Gründe',gr.map(([g,n])=>g+' ('+n+')').join(', ')]);
@@ -484,7 +534,9 @@ function seiteStat(){
 /* ---------- Mehr ---------- */
 function seiteMehr(){
   const n=Object.keys(D.fahrten).length,j=[...new Set(Object.values(D.fahrten).map(t=>t.d.slice(0,4)))].sort().reverse();
-  return hinweise(false)+`<section class="block stapel" data-k="si"><h2>Daten sichern</h2><p>${n===1?'Eine Fahrt ist':n+' Fahrten sind'} nur auf diesem Gerät gespeichert. ${D.opt.sicherung?'Letzte Sicherung: '+datDE(D.opt.sicherung)+'.':'Es gibt noch keine Sicherung.'}</p><button type="button" class="taste haupt voll" data-a="sicherung">Sicherung speichern</button><button type="button" class="taste voll" data-a="einspielen">Sicherung einspielen</button></section>
+  return hinweise(false)+`<section class="block stapel" data-k="si"><h2>Daten sichern</h2><p>${n===1?'Eine Fahrt ist':n+' Fahrten sind'} nur auf diesem Gerät gespeichert. ${D.opt.sicherung?'Letzte Sicherung: '+datDE(D.opt.sicherung)+'.':'Es gibt noch keine Sicherung.'}</p><button type="button" class="taste haupt voll" data-a="sicherung">Sicherung speichern</button><button type="button" class="taste voll" data-a="einspielen">Sicherung oder CSV einspielen</button></section>
+  <section class="block stapel" data-k="er"><h2>Erinnerung</h2><p class="leise">Zu Beginn jedes Quartals schlägt die App beim Öffnen eine Sicherung vor. Eine Mitteilung auf dem Sperrbildschirm kommt über den Kalender: Der Termin wiederholt sich alle drei Monate.</p><a class="taste voll alslink" href="erinnerung.ics" target="_blank" rel="noopener">Termin in den Kalender eintragen</a></section>
+  <section class="block" data-k="std"><h2>Standardverbindungen</h2><p class="leise">Damit ist jede neue Fahrt vorausgefüllt.</p>${['hin','rueck'].map(r=>{const q=D.opt.std[r];return `<div class="abst"><h3>${RICHTUNGEN[r]}</h3><label class="feld">Verbindung<select data-i="stdV" data-n="${r}">${opt([['','Zuletzt genutzte'],...D.verb.map(v=>{const l=legsAus(v,r);return[v.id,l.map(x=>x.l).join(' + ')+(l.length>1?' über '+l.slice(0,-1).map(x=>x.nach).join(', '):'')]})],q.v??'')}</select></label><div class="zeiten" style="margin:8px 0 0"><label class="feld">Abfahrt<input type="time" data-i="stdAb" data-n="${r}" value="${h(q.ab)}"></label><label class="feld">Ankunft<input type="time" data-i="stdAn" data-n="${r}" value="${h(q.an)}"></label></div></div>`}).join('')}</section>
   <section class="block stapel" data-k="ex"><h2>Tabelle für Excel</h2><label class="feld">Zeitraum<select id="exjahr">${opt([['','Alle Jahre'],...j.map(x=>[x,x])],j.includes(S.exj)?S.exj:'')}</select></label><button type="button" class="taste voll" data-a="csv"${n?'':' disabled'}>Als CSV-Datei exportieren</button></section>
   <section class="block" data-k="ort"><h2>Deine Haltestellen</h2><p class="leise">Gilt für alle Verbindungen und bleibt auf diesem Gerät.</p><div class="stapel abst"><label class="feld">Zuhause<input maxlength="60" autocomplete="off" data-i="ortStart" value="${h(orte(D).start)}"></label><label class="feld">Arbeit<input maxlength="60" autocomplete="off" data-i="ortZiel" value="${h(orte(D).ziel)}"></label></div></section>
   <section class="block" data-k="vb"><h2>Verbindungen</h2>${D.verb.map(v=>`<div class="zeile"><span class="weg">${v.legs.map(x=>li(x[0])).join('')}<span class="leise">${v.legs.length>1?'über '+h(v.legs.slice(0,-1).map(x=>x[1]).join(', ')):'direkt'}</span></span><button type="button" class="taste" data-a="vbe" data-w="${v.id}">Ändern</button></div>`).join('')}<button type="button" class="taste voll" style="margin-top:10px" data-a="vbe" data-w="neu">Neue Verbindung</button></section>
@@ -494,21 +546,30 @@ function seiteMehr(){
 }
 
 /* ---------- Dialoge ---------- */
-function frage(titel,text,ja,rot){return new Promise(ok=>{const d=$('#dlg');d.innerHTML=`<h2>${h(titel)}</h2><p>${h(text)}</p><div class="reihe"><button type="button" class="taste" value="n">Abbrechen</button><button type="button" class="taste ${rot?'gefahr':'haupt'}" value="j">${h(ja)}</button></div>`;
-  let w=false;d.onclick=e=>{const b=e.target.closest('button');if(b){w=b.value==='j';d.close()}};d.onclose=()=>{d.onclick=d.onclose=null;ok(w)};d.showModal()})}
-function verbDialog(id){
-  const v=id==='neu'?{id:D.opt.naechste,start:D.verb[0].start,legs:[['S5','Hauptbahnhof'],['U3',orte(D).ziel]]}:JSON.parse(JSON.stringify(D.verb.find(x=>x.id===+id)));
-  const d=$('#dlg'),lies=()=>{v.start=d.querySelector('[name=start]').value.trim();v.legs=[...d.querySelectorAll('.vteil')].map(z=>[z.querySelector('select').value,z.querySelector('input').value.trim()])};
-  const mal=()=>{d.innerHTML=`<h2>${id==='neu'?'Neue Verbindung':'Verbindung ändern'}</h2><p class="leise">Trag die Hinfahrt ein. Für die Rückfahrt dreht die App die Strecke um.</p><label class="feld" style="margin-top:12px">Start<input name="start" maxlength="60" value="${h(v.start)}"></label>${v.legs.map((l,i)=>`<div class="vteil"><label class="feld">Bahn<select>${opt((LINIEN[l[0]]?[]:[[l[0],l[0]]]).concat(Object.keys(LINIEN).map(x=>[x,x])),l[0])}</select></label><label class="feld">bis<input maxlength="60" value="${h(l[1])}"></label><button type="button" class="taste" style="padding:0;height:46px" data-x="${i}" aria-label="${h(l[0])} entfernen"${v.legs.length<2?' disabled':''}>×</button></div>`).join('')}<div class="reihe" style="margin-top:10px"><button type="button" class="taste" data-x="mehr">Umstieg hinzufügen</button></div><p class="vf" role="alert" style="color:var(--spaet);margin-top:8px"></p><div class="reihe"><button type="button" class="taste" data-x="ab">Abbrechen</button><button type="button" class="taste haupt" data-x="ok">Speichern</button></div>${id!=='neu'&&D.verb.length>1?'<button type="button" class="textlink" style="color:var(--spaet)" data-x="weg">Verbindung löschen</button>':''}`};
+function frage(titel,text,ja,rot,zweit){return new Promise(ok=>{const d=$('#dlg');d.innerHTML=`<h2>${h(titel)}</h2><p>${h(text)}</p><div class="reihe"><button type="button" class="taste" value="n">Abbrechen</button>${zweit?`<button type="button" class="taste haupt" value="z">${h(zweit)}</button>`:''}<button type="button" class="taste ${rot?'gefahr':'haupt'}" value="j">${h(ja)}</button></div>`;
+  let w=false;d.onclick=e=>{const b=e.target.closest('button');if(b){w=b.value==='n'?false:b.value;d.close()}};d.onclose=()=>{d.onclick=d.onclose=null;ok(w)};d.showModal()})}
+/* Strecke eingeben; fertig(start,legs) wird nach der Prüfung aufgerufen */
+function streckenDialog(o,fertig){
+  const v={start:o.start,legs:o.legs.map(l=>[...l])},d=$('#dlg');
+  const lies=()=>{v.start=d.querySelector('[name=start]').value.trim();v.legs=[...d.querySelectorAll('.vteil')].map(z=>[...z.querySelectorAll('input')].map(x=>x.value.trim()))};
+  const mal=()=>{d.innerHTML=`<h2>${h(o.titel)}</h2><p class="leise">${h(o.text)}</p><datalist id="linien">${Object.keys(LINIEN).map(x=>`<option value="${x}">`).join('')}</datalist><label class="feld" style="margin-top:12px">Start<input name="start" maxlength="60" autocomplete="off" value="${h(v.start)}"></label>${v.legs.map((l,i)=>`<div class="vteil"><label class="feld">Linie<input list="linien" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="z. B. S5" value="${h(l[0])}"></label><label class="feld">bis<input maxlength="60" autocomplete="off" value="${h(l[1])}"></label><button type="button" class="taste" style="padding:0;height:46px" data-x="${i}" aria-label="Linie ${i+1} entfernen"${v.legs.length<2?' disabled':''}>×</button></div>`).join('')}<div class="reihe" style="margin-top:10px"><button type="button" class="taste" data-x="mehr"${v.legs.length>7?' disabled':''}>Umstieg hinzufügen</button></div><p class="vf" role="alert" style="color:var(--spaet);margin-top:8px"></p><div class="reihe"><button type="button" class="taste" data-x="ab">Abbrechen</button><button type="button" class="taste haupt" data-x="ok">${h(o.ja)}</button></div>${o.weg?'<button type="button" class="textlink" style="color:var(--spaet)" data-x="weg">Verbindung löschen</button>':''}`};
   mal();d.onclose=()=>{d.onclick=d.onclose=null;zeichne()};
-  d.onclick=e=>{const b=e.target.closest('[data-x]');if(!b)return;const x=b.dataset.x;
+  d.onclick=e=>{const b=e.target.closest('[data-x]');if(!b||b.disabled)return;const x=b.dataset.x;
     if(x==='ab')return d.close();lies();
-    if(x==='mehr'){const l=v.legs[v.legs.length-1];v.legs.splice(v.legs.length-1,0,['S3','']);mal();return}
-    if(x==='weg'){D.verb=D.verb.filter(y=>y.id!==v.id);sichern();d.close();melde('Verbindung gelöscht. Gespeicherte Fahrten bleiben.');return}
-    if(x==='ok'){if(!v.start||v.legs.some(l=>!l[1])){d.querySelector('.vf').textContent='Trag bei Start und jeder Bahn eine Haltestelle ein.';return}
-      if(id==='neu'){D.verb.push(v);D.opt.naechste=v.id+1}else D.verb=D.verb.map(y=>y.id===v.id?v:y);sichern();d.close();melde('Verbindung gespeichert.');return}
+    if(x==='mehr'){if(o.privat)v.legs.push(['','']);else v.legs.splice(v.legs.length-1,0,['',''])
+      mal();return}
+    if(x==='weg'){o.weg();d.close();return}
+    if(x==='ok'){if(!v.start||v.legs.some(l=>!l[0]||!l[1])){d.querySelector('.vf').textContent='Trag den Start sowie bei jeder Bahn Linie und Haltestelle ein.';return}
+      v.legs.forEach(l=>{const k=Object.keys(LINIEN).find(n=>n.toLowerCase()===l[0].replace(/\s/g,'').toLowerCase());if(k)l[0]=k});
+      fertig(v.start,v.legs);d.close();return}
     v.legs.splice(+x,1);mal()};
   d.showModal();
+}
+function verbDialog(id){
+  const neu=id==='neu',alt=neu?null:D.verb.find(x=>x.id===+id);
+  streckenDialog({titel:neu?'Neue Verbindung':'Verbindung ändern',text:'Trag die Hinfahrt ein. Für die Rückfahrt dreht die App die Strecke um.',ja:'Speichern',start:neu?orte(D).start:alt.start,legs:neu?[['S5','Hauptbahnhof'],['U3',orte(D).ziel]]:alt.legs,
+    weg:!neu&&D.verb.length>1?()=>{D.verb=D.verb.filter(y=>y.id!==alt.id);for(const q of Object.values(D.opt.std))if(q.v===alt.id)q.v=null;sichern();melde('Verbindung gelöscht. Gespeicherte Fahrten bleiben.')}:null},
+    (start,legs)=>{if(neu)D.verb.push({id:D.opt.naechste++,start,legs});else Object.assign(alt,{start,legs});sichern();melde('Verbindung gespeichert.')});
 }
 async function gibDatei(name,inhalt,typ){
   const f=new File([inhalt],name,{type:typ});
@@ -519,14 +580,24 @@ async function sicherungGeben(){
   if(await gibDatei('Bahnbuch-Sicherung-'+heute()+'.json',JSON.stringify({app:'bahnbuch',erstellt:heute(),daten:D}),'application/json')){D.opt.sicherung=heute();sichern();zeichne();melde('Sicherung erstellt.')}
 }
 async function einspielen(datei){
-  let x;try{const j=JSON.parse(await datei.text());if(j.app!=='bahnbuch')throw 0;x={d:pruefen(j.daten),am:/^\d{4}-\d\d-\d\d$/.test(j.erstellt)?datDE(j.erstellt):'unbekanntem Datum'}}catch(e){melde('Das ist keine Sicherung aus dieser App. Wähle eine Datei, die mit „Bahnbuch-Sicherung“ beginnt.');return}
-  const a=Object.keys(D.fahrten).length,b=Object.keys(x.d.fahrten).length;
-  if(await frage('Sicherung einspielen?',`Die Sicherung vom ${x.am} enthält ${b} Fahrten. Sie ersetzt alle ${a} Fahrten, die jetzt gespeichert sind.`,'Ersetzen',a>0)){D=x.d;sichern();zeichne();melde(b+' Fahrten eingespielt.')}
+  const roh=await datei.arrayBuffer();let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(roh)}catch(e){text=new TextDecoder('windows-1252').decode(roh)}
+  const a=Object.keys(D.fahrten).length;let x,c;
+  try{if(/^\uFEFF?\s*\{/.test(text)){const j=JSON.parse(text.replace(/^\uFEFF/,''));if(j.app!=='bahnbuch')throw 0;x={d:pruefen(j.daten),am:/^\d{4}-\d\d-\d\d$/.test(j.erstellt)?datDE(j.erstellt):'unbekanntem Datum'}}else c=csvLesen(text)}
+  catch(e){melde('Diese Datei passt nicht. Wähle eine Sicherung (.json) oder eine CSV-Datei aus dieser App.');return}
+  if(c){const n=c.fahrten.length,f=c.fehler?` ${c.fehler} ${c.fehler===1?'Zeile ist':'Zeilen sind'} nicht lesbar und ${c.fehler===1?'wird':'werden'} ausgelassen.`:'';
+    if(!n){melde('In dieser CSV-Datei steht keine lesbare Fahrt.');return}
+    if(await frage('CSV einspielen?',`Die Datei enthält ${n} ${n===1?'Fahrt':'Fahrten'}.${f} Sie werden ergänzt. Steht für denselben Tag und dieselbe Richtung schon etwas da, wird es überschrieben.`,'Einspielen')){const m=ergaenzen(D,c.fahrten);sichern();zeichne();melde(m+' Fahrten eingespielt.')}return}
+  const b=Object.keys(x.d.fahrten).length;
+  const w=await frage('Sicherung einspielen?',`Die Sicherung vom ${x.am} enthält ${b} Fahrten. `+(a?`Auf diesem Gerät sind ${a}. „Ergänzen“ behält sie und überschreibt nur gleiche Fahrten. „Ersetzen“ löscht sie und übernimmt auch die Einstellungen.`:'Sie wird mit allen Einstellungen übernommen.'),a?'Ersetzen':'Einspielen',a>0,a?'Ergänzen':'');
+  if(!w)return;
+  if(w==='z'){for(const[d,t]of Object.entries(x.d.tage))if(!D.tage[d]&&!D.fahrten[d+'|hin']&&!D.fahrten[d+'|rueck'])D.tage[d]=t;ergaenzen(D,Object.values(x.d.fahrten).map(t=>({...t,v:null})))}else D=x.d;
+  sichern();zeichne();melde(b+' Fahrten eingespielt.');
 }
 
 /* ---------- Zeichnen ---------- */
 const ICON={fahrt:'<path d="M12 5v14M5 12h14"/>',kalender:'<path d="M4 6h16v14H4zM4 11h16M8 3v4M16 3v4"/>',stat:'<path d="M5 20v-7M12 20V5M19 20v-10"/>',mehr:'<path d="M4 7h16M4 12h16M4 17h16"/>'},NAMEN={fahrt:'Fahrt',kalender:'Kalender',stat:'Statistik',mehr:'Mehr'};
 function zeichne(){
+  if(privat(S.r)&&!D.fahrten[key()]&&!D.entwurf[key()])S.r=vorwahl(S.d);
   const s=S.seite;
   setze($('#kopfin'),s==='fahrt'?kopfFahrt():s==='kalender'?kopfPeriode(monName(S.mon)):s==='stat'?kopfStat():'<h1 class="kopftitel">Sichern und einstellen</h1>');
   setze($('#inhalt'),s==='fahrt'?seiteFahrt():s==='kalender'?seiteKalender():s==='stat'?seiteStat():seiteMehr());
@@ -541,14 +612,19 @@ const TUN={
   tag(w){S.d=plusTage(S.d,+w);S.r=vorwahl(S.d);S.fragt=false;zeichne()},
   richtung(w){S.r=w;S.fragt=false;zeichne()},
   puenktlich(){const t=aktuell();t.legs.forEach(x=>{x.min=0;x.st='ok'});t.ges=0;if(t.soll)t.ist=t.soll;speichern(t)},
-  verb(w){aendern(t=>{const n=neueFahrt(t.d,t.r,+w);t.v=n.v;t.legs=n.legs;if(n.soll&&!t.ist)t.soll=n.soll;t.urs=null;if(!t.ist)t.ges=null})},
+  verb(w){aendern(t=>{const n=neueFahrt(t.d,t.r,+w);t.v=n.v;t.legs=n.legs;if(!t.ist){if(n.soll)t.soll=n.soll;if(n.ab)t.ab=n.ab}t.urs=null;if(!t.ist)t.ges=null})},
+  privat(){const d=S.d,r=freiP(D,d);if(!r)return;streckenDialog({titel:'Privatfahrt',text:'Trag ein, womit du gefahren bist. Andere Linien wie ICE oder Bus 25 gehen auch.',ja:'Weiter',start:'',legs:[['','']],privat:true},(start,legs)=>{D.entwurf[d+'|'+r]={d,r,v:null,legs:legsAus({start,legs},'hin'),ab:'',soll:'',ist:'',ges:null,urs:null,grund:'',notiz:''};S.r=r;S.fragt=false;sichern()})},
+  privRoute(w){const x=privRouten(aktuell())[+w];if(x)aendern(t=>{t.legs=x.legs.map(y=>({...y,min:0,st:'ok'}));t.urs=null;if(!t.ist)t.ges=null})},
+  strecke(){const t=aktuell(),pv=privat(S.r);streckenDialog({titel:pv?'Strecke ändern':'Andere Strecke',text:pv?'Gilt nur für diese Fahrt.':'Gilt nur für diese '+rName(S.r)+'. Regelmäßige Verbindungen legst du unter „Mehr“ an.',ja:'Übernehmen',start:t.legs[0].von,legs:t.legs.map(x=>[x.l,x.nach]),privat:pv},(start,legs)=>aendern(t=>{const alt=t.legs;t.v=null;t.urs=null;t.legs=legsAus({start,legs},'hin').map((x,i)=>alt[i]&&alt[i].l===x.l?{...x,min:alt[i].min,st:alt[i].st}:x)}))},
+  kat(w){S.kat=w;S.sel=null;zeichne()},
+  spaeter(){D.opt.spaeter=plusTage(heute(),7);sichern();zeichne()},
   jetzt(){aendern(t=>{const d=new Date();t.ist=zwei(d.getHours())+':'+zwei(d.getMinutes());const v=verspaetung(t.soll,t.ist);if(v!=null)t.ges=v})},
   gesSetz(w){aendern(t=>setGes(t,+w))},
   urs(w){aendern(t=>{t.urs=w==='umstieg'?w:+w})},
   minus(w){schritt(w,-1)},plus(w){schritt(w,1)},
   speichern(){speichern(JSON.parse(JSON.stringify(aktuell())))},
   verwerfen(){delete D.entwurf[key()];S.fragt=false;sichern();zeichne()},
-  async loeschen(){if(await frage(RICHTUNGEN[S.r]+' löschen?',datLang(S.d)+'. Das lässt sich nicht rückgängig machen.','Löschen',true)){delete D.fahrten[key()];sichern();zeichne();melde('Fahrt gelöscht.')}},
+  async loeschen(){if(await frage(rName(S.r)+' löschen?',datLang(S.d)+'. Das lässt sich nicht rückgängig machen.','Löschen',true)){delete D.fahrten[key()];sichern();zeichne();melde('Fahrt gelöscht.')}},
   per(w){if(S.seite==='kalender')S.mon=monPlus(S.mon,+w);else S.per=S.art==='monat'?monPlus(S.per,+w):String(+S.per+ +w);S.sel=null;zeichne()},
   art(w){if(w===S.art)return;S.per=w==='jahr'?S.per.slice(0,4):(S.per===heute().slice(0,4)?heute().slice(0,7):(Object.keys(D.fahrten).filter(k=>k.startsWith(S.per)).sort().pop()||S.per+'-01').slice(0,7));S.art=w;S.sel=null;zeichne()},
   tagAuf(w){gehe(w)},
@@ -568,6 +644,9 @@ const EIN={
   ortStart(e){ortNeu(e,'start')},ortZiel(e){ortNeu(e,'ziel')},
   linie(e){aendern(t=>{t.legs[+e.dataset.n].l=e.value})},
   status(e){aendern(t=>{const x=t.legs[+e.dataset.n];x.st=e.value;if(x.st==='aus')x.min=0})},
+  ab(e){aendern(t=>{t.ab=e.value})},
+  stdV(e){D.opt.std[e.dataset.n].v=e.value?+e.value:null;sichern();zeichne()},
+  stdAb(e){D.opt.std[e.dataset.n].ab=e.value;sichern();zeichne()},stdAn(e){D.opt.std[e.dataset.n].an=e.value;sichern();zeichne()},
   soll(e){aendern(t=>{t.soll=e.value;const v=verspaetung(t.soll,t.ist);if(v!=null)t.ges=v;else if(t.soll&&t.ges!=null)t.ist=vonMin(zuMin(t.soll)+t.ges)})},
   ist(e){aendern(t=>{t.ist=e.value;const v=verspaetung(t.soll,t.ist);if(v!=null)t.ges=v})},
   grund(e){aendern(t=>{t.grund=e.value})},notiz(e){aendern(t=>{t.notiz=e.value})},
